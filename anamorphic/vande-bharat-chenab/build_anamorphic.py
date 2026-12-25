@@ -658,6 +658,39 @@ if DO_RENDER:
     A.camera = cam_A
     A.render.resolution_x, A.render.resolution_y = 1920, 1080
 
+# ------------------------------------------------------------------ one scene per LED face
+# Blender keeps resolution per SCENE, not per camera. The two faces need different frame shapes
+# (2800x1000 vs 1800x1000), so the right camera gets its own scene that shares every collection
+# (same objects, same animation) but has its own camera + resolution. Edit content in either.
+S.name = "CONTENT_LEFT_7m"
+S.camera = cam_L
+S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = PX_L, PX_H, 100
+S.render.filepath = "//renders/left/LED_LEFT_7m_####"
+R = bpy.data.scenes.new("CONTENT_RIGHT_4p5m")
+for c_ in S.collection.children: R.collection.children.link(c_)
+for o_ in S.collection.objects: R.collection.objects.link(o_)
+R.world = S.world
+R.render.engine = "CYCLES"; R.cycles.device = "CPU"
+R.cycles.samples = S.cycles.samples; R.cycles.use_denoising = True
+R.cycles.max_bounces = S.cycles.max_bounces
+R.cycles.caustics_reflective = R.cycles.caustics_refractive = False
+R.view_settings.view_transform = S.view_settings.view_transform; R.view_settings.look = S.view_settings.look
+R.render.fps = FPS; R.frame_start, R.frame_end = S.frame_start, S.frame_end; R.frame_current = FRAME_SAMPLE
+R.unit_settings.system = "METRIC"
+R.camera = cam_R
+R.render.resolution_x, R.render.resolution_y, R.render.resolution_percentage = PX_R, PX_H, 100
+R.render.image_settings.file_format = "PNG"
+R.render.filepath = "//renders/right/LED_RIGHT_4p5m_####"
+glow(R)
+# self-check: the face corners must land exactly on the frame corners of each scene's camera
+from bpy_extras.object_utils import world_to_camera_view
+for sc_, cam_, f_ in ((S, cam_L, FACES["LEFT_7m"]), (R, cam_R, FACES["RIGHT_4p5m"])):
+    o_, u_ = f_["o"], f_["u"]; up_ = Vector((0, 0, LED_H))
+    for p_, want in ((o_, (0, 0)), (o_ + u_ * f_["w"], (1, 0)), (o_ + u_ * f_["w"] + up_, (1, 1)), (o_ + up_, (0, 1))):
+        got = world_to_camera_view(sc_, cam_, p_)
+        assert abs(got.x - want[0]) < 1e-4 and abs(got.y - want[1]) < 1e-4, (sc_.name, want, tuple(got))
+    print("fit OK", sc_.name, cam_.name, f"{sc_.render.resolution_x}x{sc_.render.resolution_y}")
+
 # ------------------------------------------------------------------ notes inside the .blend
 txt = bpy.data.texts.new("README_ANAMORPHIC")
 txt.write(f"""VANDE BHARAT - CHENAB BRIDGE EDITION  |  3D anamorphic LED file
@@ -671,11 +704,13 @@ ASSUMED - confirm before final render:
   viewer {VIEW_DIST} m from the corner at {VIEW_ANGLE} deg, eye height {EYE_H} m
   sweet spot (world): x={EYE.x:.3f} y={EYE.y:.3f} z={EYE.z:.3f}
 
-Scene CONTENT
-  Render CAM_LED_LEFT_7m   at {PX_L}x{PX_H}
-  Render CAM_LED_RIGHT_4p5m at {PX_R}x{PX_H}
-  (both are off-axis cameras at the sweet spot - do NOT move/rotate them; change the
-   numbers in build_anamorphic.py and rebuild instead)
+Scene CONTENT_LEFT_7m     camera CAM_LED_LEFT_7m    {PX_L}x{PX_H}  -> renders/left/
+Scene CONTENT_RIGHT_4p5m  camera CAM_LED_RIGHT_4p5m {PX_R}x{PX_H}  -> renders/right/
+  Both scenes share the SAME collections (objects + animation): edit in either one.
+  Resolution is stored per scene, so always render each face from its own scene
+  (switching cameras inside one scene gives the wrong fit).
+  Both cameras are off-axis cameras at the sweet spot - do NOT move/rotate them; change the
+  numbers in build_anamorphic.py and rebuild instead.
   Place all animation inside the virtual world behind the LED (x<0, y>0); objects may
   break out in front of the screens as long as they stay inside the two frustums.
   CAM_VIEWER = normal view from the sweet spot, for blocking the animation.

@@ -30,9 +30,10 @@ One fixed eye (sweet spot) is used for both faces. Each face has its own **off-a
 ## Files
 
 * `VandeBharat_Anamorphic_LED_L7m_R4p5m.blend`
-  * Scene **CONTENT** holds the 3D world: the frame box, tunnel, rails, train and title. Shot 01 is animated over frames 1–125 (0–5 s at 25 fps).
-    * `CAM_LED_LEFT_7m` renders at 2800×1000.
-    * `CAM_LED_RIGHT_4p5m` renders at 1800×1000.
+  * Scene **CONTENT_LEFT_7m** renders `CAM_LED_LEFT_7m` at 2800×1000, to `renders/left/`.
+  * Scene **CONTENT_RIGHT_4p5m** renders `CAM_LED_RIGHT_4p5m` at 1800×1000, to `renders/right/`.
+    * Both scenes share the same objects and animation (frame box, tunnel, rails, train, title; shot 01 is frames 1–125, 0–5 s at 25 fps). Edit in either one.
+    * Blender stores resolution per scene, not per camera, so always render each face from its own scene. Switching cameras inside one scene gives the wrong fit.
     * `CAM_VIEWER` is a plain view from the sweet spot, for blocking the animation.
   * Scene **AUDIENCE_PREVIEW** is a stall mock-up. Its screens play the packed LED renders.
     * `CAM_AUDIENCE` looks from the sweet spot.

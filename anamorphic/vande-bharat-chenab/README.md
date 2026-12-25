@@ -30,10 +30,12 @@ One fixed eye (sweet spot) is used for both faces. Each face has its own **off-a
 ## Files
 
 * `VandeBharat_Anamorphic_LED_L7m_R4p5m.blend`
-  * Scene **CONTENT_LEFT_7m** renders `CAM_LED_LEFT_7m` at 2800×1000, to `renders/left/`.
-  * Scene **CONTENT_RIGHT_4p5m** renders `CAM_LED_RIGHT_4p5m` at 1800×1000, to `renders/right/`.
-    * Both scenes share the same objects and animation (frame box, tunnel, rails, train, title; shot 01 is frames 1–125, 0–5 s at 25 fps). Edit in either one.
-    * Blender stores resolution per scene, not per camera, so each scene contains only its own LED camera (collections `90_CAMERAS_LEFT` / `90_CAMERAS_RIGHT`). Render each face from its own scene.
+  * Scene **CONTENT** holds the 3D world (frame box, tunnel, rails, train, title; shot 01 is frames 1–125, 0–5 s at 25 fps) and **both** LED cameras:
+    * `CAM_LED_LEFT_7m_2800x1000` needs resolution 2800×1000 and renders to `renders/left/`.
+    * `CAM_LED_RIGHT_4p5m_1800x1000` needs resolution 1800×1000 and renders to `renders/right/`.
+    * Blender has one resolution per scene. **Whenever you switch camera, set the matching resolution** (Output Properties → Resolution), or the frame won't fit the face. The camera names carry their resolution as a reminder.
+    * Easiest way: in the Text Editor, open `1_SET_LEFT_CAMERA.py` or `2_SET_RIGHT_CAMERA.py` and press Run Script. It sets the camera and the resolution together.
+    * `3_RENDER_BOTH_FACES.py` (Run Script) renders the full animation of both faces, each at its own resolution.
     * `CAM_VIEWER` is a plain view from the sweet spot, for blocking the animation.
   * Scene **AUDIENCE_PREVIEW** is a stall mock-up. Its screens play the packed LED renders.
     * `CAM_AUDIENCE` looks from the sweet spot.

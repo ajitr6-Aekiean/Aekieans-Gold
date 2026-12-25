@@ -543,8 +543,8 @@ def offaxis_camera(name, f, px_w, px_h):
     ob["led_px"] = f"{px_w}x{px_h}"
     return ob
 
-cam_L = offaxis_camera("CAM_LED_LEFT_7m", FACES["LEFT_7m"], PX_L, PX_H)
-cam_R = offaxis_camera("CAM_LED_RIGHT_4p5m", FACES["RIGHT_4p5m"], PX_R, PX_H)
+cam_L = offaxis_camera(f"CAM_LED_LEFT_7m_{PX_L}x{PX_H}", FACES["LEFT_7m"], PX_L, PX_H)
+cam_R = offaxis_camera(f"CAM_LED_RIGHT_4p5m_{PX_R}x{PX_H}", FACES["RIGHT_4p5m"], PX_R, PX_H)
 
 def viewer_camera(sc, name, coll_, eye, hfov_pad=16.0, res=(1920, 1080), aim_z=None):
     cam = bpy.data.cameras.new(name); ob = link(bpy.data.objects.new(name, cam), sc, coll_)
@@ -672,46 +672,56 @@ if DO_RENDER:
     A.camera = cam_A
     A.render.resolution_x, A.render.resolution_y = 1920, 1080
 
-# ------------------------------------------------------------------ one scene per LED face
-# Blender keeps resolution per SCENE, not per camera. The two faces need different frame shapes
-# (2800x1000 vs 1800x1000), so the right camera gets its own scene that shares every collection
-# (same objects, same animation) but has its own camera + resolution. Edit content in either.
-S.name = "CONTENT_LEFT_7m"
+# ------------------------------------------------------------------ both LED cameras in one scene
+# Blender keeps ONE resolution per scene, so the resolution must change with the camera:
+#   left camera -> PX_L x PX_H, right camera -> PX_R x PX_H.
+# The camera names carry their resolution, and the helper scripts below (Text Editor > Run Script)
+# switch camera + resolution together and render both faces.
+from bpy_extras.object_utils import world_to_camera_view
+for cam_, f_, w_ in ((cam_L, FACES["LEFT_7m"], PX_L), (cam_R, FACES["RIGHT_4p5m"], PX_R)):
+    S.camera = cam_
+    S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = w_, PX_H, 100
+    bpy.context.view_layer.update() if bpy.context.view_layer else None
+    o_, u_ = f_["o"], f_["u"]; up_ = Vector((0, 0, LED_H))
+    for p_, want in ((o_, (0, 0)), (o_ + u_ * f_["w"], (1, 0)), (o_ + u_ * f_["w"] + up_, (1, 1)), (o_ + up_, (0, 1))):
+        # use the camera's own transform (matrix_basis) so the check never reads a stale matrix
+        mw = cam_.matrix_world.copy(); cam_.matrix_world = cam_.matrix_basis
+        got = world_to_camera_view(S, cam_, p_); cam_.matrix_world = mw
+        assert abs(got.x - want[0]) < 1e-4 and abs(got.y - want[1]) < 1e-4, (cam_.name, want, tuple(got))
+    print("fit OK", cam_.name, f"{S.render.resolution_x}x{S.render.resolution_y}")
 S.camera = cam_L
 S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = PX_L, PX_H, 100
 S.render.filepath = "//renders/left/LED_LEFT_7m_####"
-R = bpy.data.scenes.new("CONTENT_RIGHT_4p5m")
-for c_ in S.collection.children:
-    if c_ != C_CAM: R.collection.children.link(c_)
-# each scene holds ONLY its own LED camera, so the wrong camera can never be made active there
-C_CAM.name = "90_CAMERAS_LEFT"
-C_CAM_R = bpy.data.collections.new("90_CAMERAS_RIGHT"); R.collection.children.link(C_CAM_R)
-C_CAM.objects.unlink(cam_R); C_CAM_R.objects.link(cam_R)
-C_CAM_R.objects.link(cam_V); C_CAM_R.objects.link(mk)
-for o_ in S.collection.objects: R.collection.objects.link(o_)
-R.world = S.world
-R.render.engine = "CYCLES"; R.cycles.device = "CPU"
-R.cycles.samples = S.cycles.samples; R.cycles.use_denoising = True
-R.cycles.max_bounces = S.cycles.max_bounces
-R.cycles.caustics_reflective = R.cycles.caustics_refractive = False
-R.view_settings.view_transform = S.view_settings.view_transform; R.view_settings.look = S.view_settings.look
-R.render.fps = FPS; R.frame_start, R.frame_end = S.frame_start, S.frame_end; R.frame_current = FRAME_SAMPLE
-R.unit_settings.system = "METRIC"
-R.camera = cam_R
-R.render.resolution_x, R.render.resolution_y, R.render.resolution_percentage = PX_R, PX_H, 100
-R.render.image_settings.file_format = "PNG"
-R.render.filepath = "//renders/right/LED_RIGHT_4p5m_####"
-glow(R)
-# self-check: the face corners must land exactly on the frame corners of each scene's camera
-from bpy_extras.object_utils import world_to_camera_view
-for sc_, cam_, f_ in ((S, cam_L, FACES["LEFT_7m"]), (R, cam_R, FACES["RIGHT_4p5m"])):
-    led_cams = [o for o in sc_.objects if o.name.startswith("CAM_LED")]
-    assert led_cams == [cam_], (sc_.name, [o.name for o in led_cams])
-    o_, u_ = f_["o"], f_["u"]; up_ = Vector((0, 0, LED_H))
-    for p_, want in ((o_, (0, 0)), (o_ + u_ * f_["w"], (1, 0)), (o_ + u_ * f_["w"] + up_, (1, 1)), (o_ + up_, (0, 1))):
-        got = world_to_camera_view(sc_, cam_, p_)
-        assert abs(got.x - want[0]) < 1e-4 and abs(got.y - want[1]) < 1e-4, (sc_.name, want, tuple(got))
-    print("fit OK", sc_.name, cam_.name, f"{sc_.render.resolution_x}x{sc_.render.resolution_y}")
+
+def helper(name, body):
+    t = bpy.data.texts.new(name); t.write(body); return t
+SET_TPL = """import bpy
+# Run Script (Alt+P) in the Text Editor: makes {cam} the active camera AND sets {w}x{h}.
+sc = bpy.context.scene
+sc.camera = bpy.data.objects["{cam}"]
+sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = {w}, {h}, 100
+sc.render.filepath = "{path}"
+print("active camera:", sc.camera.name, sc.render.resolution_x, "x", sc.render.resolution_y)
+"""
+helper("1_SET_LEFT_CAMERA.py", SET_TPL.format(cam=cam_L.name, w=PX_L, h=PX_H, path="//renders/left/LED_LEFT_7m_####"))
+helper("2_SET_RIGHT_CAMERA.py", SET_TPL.format(cam=cam_R.name, w=PX_R, h=PX_H, path="//renders/right/LED_RIGHT_4p5m_####"))
+helper("3_RENDER_BOTH_FACES.py", f"""import bpy
+# Run Script (Alt+P): renders the whole frame range for BOTH LED faces, each at its own
+# resolution, into renders/left/ and renders/right/ next to this .blend. Blender is busy
+# until it finishes (watch the console). Then join each frame pair: LEFT | RIGHT = {PX_L + PX_R}x{PX_H}.
+sc = bpy.context.scene
+keep = (sc.camera, sc.render.resolution_x, sc.render.resolution_y, sc.render.filepath)
+JOBS = [("{cam_L.name}", {PX_L}, {PX_H}, "//renders/left/LED_LEFT_7m_####"),
+        ("{cam_R.name}", {PX_R}, {PX_H}, "//renders/right/LED_RIGHT_4p5m_####")]
+for cam, w, h, path in JOBS:
+    sc.camera = bpy.data.objects[cam]
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
+    sc.render.filepath = path
+    sc.render.image_settings.file_format = "PNG"
+    bpy.ops.render.render(animation=True)
+sc.camera, sc.render.resolution_x, sc.render.resolution_y, sc.render.filepath = keep
+print("done: both LED faces rendered")
+""")
 
 # ------------------------------------------------------------------ notes inside the .blend
 txt = bpy.data.texts.new("README_ANAMORPHIC")
@@ -726,12 +736,13 @@ ASSUMED - confirm before final render:
   viewer {VIEW_DIST} m from the corner at {VIEW_ANGLE} deg, eye height {EYE_H} m
   sweet spot (world): x={EYE.x:.3f} y={EYE.y:.3f} z={EYE.z:.3f}
 
-Scene CONTENT_LEFT_7m     camera CAM_LED_LEFT_7m    {PX_L}x{PX_H}  -> renders/left/
-Scene CONTENT_RIGHT_4p5m  camera CAM_LED_RIGHT_4p5m {PX_R}x{PX_H}  -> renders/right/
-  Both scenes share the SAME collections (objects + animation): edit in either one.
-  Each scene contains only its own LED camera (collections 90_CAMERAS_LEFT / _RIGHT).
-  Resolution is stored per scene, so always render each face from its own scene
-  (switching cameras inside one scene gives the wrong fit).
+Scene CONTENT  (both LED cameras)
+  {cam_L.name}  -> resolution {PX_L}x{PX_H}  -> renders/left/
+  {cam_R.name}  -> resolution {PX_R}x{PX_H}  -> renders/right/
+  Blender has ONE resolution per scene: whenever you switch camera, set the matching
+  resolution (Output Properties > Resolution) or the frame will not fit the LED face.
+  Easiest: Text Editor > open 1_SET_LEFT_CAMERA.py or 2_SET_RIGHT_CAMERA.py > Run Script.
+  3_RENDER_BOTH_FACES.py renders the full animation of both faces with the right sizes.
   Both cameras are off-axis cameras at the sweet spot - do NOT move/rotate them; change the
   numbers in build_anamorphic.py and rebuild instead.
   Place all animation inside the virtual world behind the LED (x<0, y>0); objects may

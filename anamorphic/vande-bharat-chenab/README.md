@@ -33,12 +33,12 @@ One fixed eye (sweet spot) is used for both faces. Each face has its own **off-a
   * Scene **CONTENT_LEFT_7m** renders `CAM_LED_LEFT_7m` at 2800×1000, to `renders/left/`.
   * Scene **CONTENT_RIGHT_4p5m** renders `CAM_LED_RIGHT_4p5m` at 1800×1000, to `renders/right/`.
     * Both scenes share the same objects and animation (frame box, tunnel, rails, train, title; shot 01 is frames 1–125, 0–5 s at 25 fps). Edit in either one.
-    * Blender stores resolution per scene, not per camera, so always render each face from its own scene. Switching cameras inside one scene gives the wrong fit.
+    * Blender stores resolution per scene, not per camera, so each scene contains only its own LED camera (collections `90_CAMERAS_LEFT` / `90_CAMERAS_RIGHT`). Render each face from its own scene.
     * `CAM_VIEWER` is a plain view from the sweet spot, for blocking the animation.
   * Scene **AUDIENCE_PREVIEW** is a stall mock-up. Its screens play the packed LED renders.
     * `CAM_AUDIENCE` looks from the sweet spot.
     * `CAM_OFFAXIS` looks from a wrong spot, to show how the image distorts.
-* `renders/` holds the sample frame 112 (4.5 s):
+* `renders/` holds the sample frame 112 (4.5 s), rendered before the track and title fix:
   * the face renders
   * the stitched 4600×1000 canvas
   * the audience views

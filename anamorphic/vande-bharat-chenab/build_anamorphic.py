@@ -307,13 +307,27 @@ for side in (-3.4, -5.2, -8.0, 3.6, 5.6, 8.5, 12.0):
 GAUGE = 0.36
 S0 = -0.25
 L = S0 - S_END
+# rails + sleepers built as one mesh, then cut exactly at the back of the bottom lip so no track
+# geometry sits in front of the LED planes (it would show up below the lip / outside the LED)
+ROT = Matrix.Rotation(math.atan2(D.y, D.x), 4, "Z")
+tbm = bmesh.new()
+def tbox(size, center, mat_index):
+    g = bmesh.ops.create_cube(tbm, size=1.0)
+    vs = g["verts"]
+    bmesh.ops.scale(tbm, vec=Vector(size), verts=vs)
+    bmesh.ops.transform(tbm, matrix=ROT, verts=vs)
+    bmesh.ops.translate(tbm, vec=center, verts=vs)
+    for f_ in {f for v in vs for f in v.link_faces}: f_.material_index = mat_index
 for side in (-GAUGE, GAUGE):
-    r = box("ENV_Rail", S, (L, 0.035, 0.06), P((S0 + S_END) / 2, side, ZF + 0.07), C_ENV,
-            rot=(0, 0, math.atan2(D.y, D.x)))
-    assign(r, m_rail)
-sl = box("ENV_Sleepers", S, (0.12, 1.05, 0.05), P(S0, 0, ZF + 0.025), C_ENV, rot=(0, 0, math.atan2(D.y, D.x)))
-assign(sl, m_sleeper)
-arr = sl.modifiers.new("Array", "ARRAY"); arr.count = int(L / 0.32); arr.relative_offset_displace = (-0.32 / 0.12, 0, 0)
+    tbox((L, 0.035, 0.06), P((S0 + S_END) / 2, side, ZF + 0.07), 0)
+s_ = S0
+while s_ > S_END:
+    tbox((0.12, 1.05, 0.05), P(s_, 0, ZF + 0.025), 1); s_ -= 0.32
+bmesh.ops.bisect_plane(tbm, geom=tbm.verts[:] + tbm.edges[:] + tbm.faces[:],
+                       plane_co=(0, LIP_D + 0.005, 0), plane_no=(0, 1, 0), clear_inner=True)
+tme = bpy.data.meshes.new("ENV_Track"); tbm.to_mesh(tme); tbm.free()
+track = link(bpy.data.objects.new("ENV_Track", tme), S, C_ENV)
+track.data.materials.append(m_rail); track.data.materials.append(m_sleeper)
 
 # tunnel light strips (converging lines = depth) on both upper walls + crown
 for side, zz in ((TW - 0.02, TH_WALL + 0.25), (-(TW - 0.02), TH_WALL + 0.25)):
@@ -482,7 +496,7 @@ cu.body = "SEMI-HIGH-SPEED"; cu.size = 0.23; cu.extrude = 0.035; cu.bevel_depth 
 cu.shear = 0.22; cu.align_x = "CENTER"; cu.align_y = "CENTER"; cu.space_character = 1.05
 tx = link(bpy.data.objects.new("TITLE_SemiHighSpeed", cu), S, C_TXT)
 tx.data.materials.append(m_title); tx.data.materials.append(m_title_side)
-TXT_POS = Vector((-4.05, -0.30, 2.66))
+TXT_POS = Vector((-3.80, -0.30, 2.56))
 tx.location = TXT_POS
 to_eye = (EYE - TXT_POS); to_eye.z = 0
 tx.rotation_euler = (math.radians(90), 0, math.atan2(to_eye.y, to_eye.x) + math.radians(90))
@@ -667,7 +681,13 @@ S.camera = cam_L
 S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = PX_L, PX_H, 100
 S.render.filepath = "//renders/left/LED_LEFT_7m_####"
 R = bpy.data.scenes.new("CONTENT_RIGHT_4p5m")
-for c_ in S.collection.children: R.collection.children.link(c_)
+for c_ in S.collection.children:
+    if c_ != C_CAM: R.collection.children.link(c_)
+# each scene holds ONLY its own LED camera, so the wrong camera can never be made active there
+C_CAM.name = "90_CAMERAS_LEFT"
+C_CAM_R = bpy.data.collections.new("90_CAMERAS_RIGHT"); R.collection.children.link(C_CAM_R)
+C_CAM.objects.unlink(cam_R); C_CAM_R.objects.link(cam_R)
+C_CAM_R.objects.link(cam_V); C_CAM_R.objects.link(mk)
 for o_ in S.collection.objects: R.collection.objects.link(o_)
 R.world = S.world
 R.render.engine = "CYCLES"; R.cycles.device = "CPU"
@@ -685,6 +705,8 @@ glow(R)
 # self-check: the face corners must land exactly on the frame corners of each scene's camera
 from bpy_extras.object_utils import world_to_camera_view
 for sc_, cam_, f_ in ((S, cam_L, FACES["LEFT_7m"]), (R, cam_R, FACES["RIGHT_4p5m"])):
+    led_cams = [o for o in sc_.objects if o.name.startswith("CAM_LED")]
+    assert led_cams == [cam_], (sc_.name, [o.name for o in led_cams])
     o_, u_ = f_["o"], f_["u"]; up_ = Vector((0, 0, LED_H))
     for p_, want in ((o_, (0, 0)), (o_ + u_ * f_["w"], (1, 0)), (o_ + u_ * f_["w"] + up_, (1, 1)), (o_ + up_, (0, 1))):
         got = world_to_camera_view(sc_, cam_, p_)
@@ -707,6 +729,7 @@ ASSUMED - confirm before final render:
 Scene CONTENT_LEFT_7m     camera CAM_LED_LEFT_7m    {PX_L}x{PX_H}  -> renders/left/
 Scene CONTENT_RIGHT_4p5m  camera CAM_LED_RIGHT_4p5m {PX_R}x{PX_H}  -> renders/right/
   Both scenes share the SAME collections (objects + animation): edit in either one.
+  Each scene contains only its own LED camera (collections 90_CAMERAS_LEFT / _RIGHT).
   Resolution is stored per scene, so always render each face from its own scene
   (switching cameras inside one scene gives the wrong fit).
   Both cameras are off-axis cameras at the sweet spot - do NOT move/rotate them; change the
